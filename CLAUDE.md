@@ -21,7 +21,8 @@ Square&Line/
 │   │   ├── imgs/            # Image assets (red.png, black.png)
 │   │   └── pawn.prefab      # Chess piece prefab
 │   ├── script/              # TypeScript game scripts
-│   │   └── main.ts          # Main game logic
+│    │   ├── main.ts          # Main game logic
+    │   └── ai.ts            # AI opponent logic
 │   └── scene.scene          # Main game scene
 ├── library/                  # Cocos Creator asset library (auto-generated)
 ├── temp/                     # Temporary build files (auto-generated)
@@ -62,6 +63,9 @@ The main game component (`main` class) manages all game state and logic:
 - `gamePhase: GamePhase` - Current phase of the game
 - `isPlayerTurn: boolean` - Tracks whose turn it is
 - `captureLimit: number` - Number of pieces that can be captured this turn
+- `aiEnabled: boolean` - Whether AI opponent is active
+- `aiDifficulty: AIDifficulty` - Current AI difficulty level
+- `gameAI: GameAI` - AI decision engine instance
 
 ### Input Handling
 
@@ -147,3 +151,27 @@ The code includes extensive `console.log()` statements for debugging game state,
 - Capture calculations
 - Phase transitions
 - Game end conditions
+
+## AI System
+
+### Architecture
+The AI logic is encapsulated in the `GameAI` class (`assets/script/ai.ts`), which is instantiated by the main game controller. The AI operates as the "OTHER" player (Black pieces).
+
+### Difficulty Levels
+1. **EASY**:
+   - Random moves for placement and movement
+   - Random valid captures
+2. **MEDIUM**:
+   - Greedy strategy based on immediate board evaluation
+   - Prioritizes moves that maximize own score (squares/lines) and minimize opponent score
+3. **HARD**:
+   - Advanced strategy (currently enhanced greedy/minimax-lite)
+   - Looks ahead to find optimal moves
+
+### Integration
+The AI is integrated into the main game loop via `executeAITurn()` in `main.ts`. This method is triggered automatically when `isPlayerTurn` becomes false and `aiEnabled` is true. It handles:
+- Calculating the best move using `GameAI.makeMove()`
+- Executing the move (Place/Take/Move)
+- Handling multi-step actions (e.g., Move then Capture)
+- Adding artificial delay for natural feel
+
