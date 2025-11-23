@@ -571,7 +571,7 @@ export class main extends Component {
             this.isPlayerTurn = !this.isPlayerTurn;
             this.checkGameEnd();
 
-            // 如果轮到AI回合
+            // 如果轮到AI回合（在移动阶段），触发AI
             if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
                 this.scheduleOnce(() => {
                     this.executeAITurn();
@@ -1198,16 +1198,9 @@ export class main extends Component {
                 const capturePos = move as { row: number, col: number };
                 if (!capturePos || capturePos.row === -1 || capturePos.col === -1) {
                     console.log('AI cannot capture any pieces in moving phase, ending AI turn');
-                    // 拿子完成，轮到对方
-                    this.isPlayerTurn = !this.isPlayerTurn;
+                    // 拿子完成，轮到玩家
+                    this.isPlayerTurn = !this.isPlayerTurn;  // 这将变成true，即玩家回合
                     this.checkGameEnd();
-
-                    // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
-                    if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
-                        this.scheduleOnce(() => {
-                            this.executeAITurn();
-                        }, 0.5);
-                    }
                     return;
                 }
                 this.handleMoveCapture(capturePos);
@@ -1219,17 +1212,10 @@ export class main extends Component {
 
                     if (captureable.squares.length === 0) {
                         console.log('AI has capture count but no capturable pieces, ending AI turn');
-                        // 强制结束拿子阶段，轮到对方
+                        // 强制结束拿子阶段，轮到玩家
                         this.moveCaptureCounted = 0;
-                        this.isPlayerTurn = !this.isPlayerTurn;
+                        this.isPlayerTurn = !this.isPlayerTurn;  // 这将变成true，即玩家回合
                         this.checkGameEnd();
-
-                        // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
-                        if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
-                            this.scheduleOnce(() => {
-                                this.executeAITurn();
-                            }, 0.5);
-                        }
                         return;
                     }
 
@@ -1237,16 +1223,9 @@ export class main extends Component {
                         this.executeAITurn();
                     }, 0.5);
                 } else {
-                    // 拿子完成，轮到对方
-                    this.isPlayerTurn = !this.isPlayerTurn;
+                    // 拿子完成，轮到玩家
+                    this.isPlayerTurn = !this.isPlayerTurn;  // 这将变成true，即玩家回合
                     this.checkGameEnd();
-
-                    // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
-                    if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
-                        this.scheduleOnce(() => {
-                            this.executeAITurn();
-                        }, 0.5);
-                    }
                 }
                 return;
             }
