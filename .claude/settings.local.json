@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(claude mcp list:*)",
-      "Bash(cat:*)"
+      "Bash(cat:*)",
+      "Bash(npx tsc:*)"
     ],
     "deny": [],
     "ask": []

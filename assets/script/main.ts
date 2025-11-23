@@ -86,6 +86,15 @@ export class main extends Component {
 
         this.gameAI = new GameAI(this, this.aiDifficulty);
         console.log('Game started, pawnWrap:', this.pawnWrap);
+
+        // 显示初始游戏提示
+        if (this.tipsNode) {
+            const label = this.tipsNode.getComponent(Label);
+            if (label) {
+                label.string = '红子先放，黑子后放';
+            }
+            this.tipsNode.active = true;
+        }
     }
 
     /**设置输入监听*/
@@ -316,7 +325,7 @@ export class main extends Component {
 
     /**处理走子阶段*/
     handleMovingPhase(gridPos: { row: number; col: number } | null, bypassTurnCheck: boolean = false) {
-        // 只允许玩家在自己的回合进行操作
+        // 只允许玩家在自己的回合进行操作，除非是bypassTurnCheck
         if (!bypassTurnCheck && !this.isPlayerTurn && this.aiEnabled) {
             console.log('Not player turn, ignoring input');
             return;
@@ -561,6 +570,13 @@ export class main extends Component {
         if (this.moveCaptureCounted <= 0) {
             this.isPlayerTurn = !this.isPlayerTurn;
             this.checkGameEnd();
+
+            // 如果轮到AI回合
+            if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
+                this.scheduleOnce(() => {
+                    this.executeAITurn();
+                }, 0.5);
+            }
         }
     }
 
@@ -659,12 +675,6 @@ export class main extends Component {
                 console.log('Tips text set to:', tipText);
             }
             this.tipsNode.active = true;
-
-            this.scheduleOnce(() => {
-                if (this.tipsNode) {
-                    this.tipsNode.active = false;
-                }
-            }, 3);
         }
     }
 
@@ -797,6 +807,36 @@ export class main extends Component {
             return;
         }
 
+        // 检查当前玩家是否能拿取对方的棋子
+        const currentPlayerCaptureable = this.isPlayerTurn ? myCaptureable : otherCaptureable;
+
+        if (currentPlayerCaptureable.squares.length === 0) {
+            console.log(`Current player (${this.isPlayerTurn ? 'player' : 'other'}) cannot capture any pieces, skipping turn`);
+
+            // 标记当前方已执行过拿子操作（即使没有实际拿子）
+            if (this.isPlayerTurn) {
+                this.playerHasCaptureTurn = true;
+            } else {
+                this.otherHasCaptureTurn = true;
+            }
+
+            // 切换到对方
+            this.isPlayerTurn = !this.isPlayerTurn;
+
+            // 检查是否两方都已执行过拿子操作
+            if (this.playerHasCaptureTurn && this.otherHasCaptureTurn) {
+                console.log('Both players have completed their capture turns, switching to moving phase');
+                this.gamePhase = GamePhase.MOVING;
+                this.isPlayerTurn = true;  // 先手方先走
+                this.showMovingTips();
+                return;
+            }
+
+            // 重新检查可拿子情况（为新的当前玩家）
+            this.checkCaptureable();
+            return;
+        }
+
         // 显示当前应该谁删除的提示
         this.showTakingTips();
     }
@@ -820,13 +860,6 @@ export class main extends Component {
                 console.warn('Label component not found on tipsNode');
             }
             this.tipsNode.active = true;
-
-            // 3秒后自动隐藏
-            this.scheduleOnce(() => {
-                if (this.tipsNode) {
-                    this.tipsNode.active = false;
-                }
-            }, 3);
         } else {
             console.warn('tipsNode is not assigned');
         }
@@ -1122,9 +1155,12 @@ export class main extends Component {
 
     /**执行AI回合*/
     executeAITurn() {
-        if (this.isPlayerTurn || !this.aiEnabled) return;
+        if (this.isPlayerTurn || !this.aiEnabled) {
+            console.log('AI Turn skipped: isPlayerTurn=', this.isPlayerTurn, 'aiEnabled=', this.aiEnabled);
+            return;
+        }
 
-        console.log('AI Turn executing...');
+        console.log('=== AI Turn executing === gamePhase:', this.gamePhase, 'isPlayerTurn:', this.isPlayerTurn);
         const move = this.gameAI.makeMove();
 
         if (!move) {
@@ -1132,11 +1168,22 @@ export class main extends Component {
             return;
         }
 
+        console.log('AI decided move:', move, 'phase:', this.gamePhase);
+
         if (this.gamePhase === GamePhase.PLACING) {
             const pos = move as { row: number, col: number };
             this.handlePlacingPhase(pos, true);  // bypassTurnCheck = true
         } else if (this.gamePhase === GamePhase.TAKING) {
             const pos = move as { row: number, col: number };
+            if (!pos || pos.row === -1 || pos.col === -1) {
+                console.log('AI cannot capture any pieces, ending AI turn');
+                // 标记AI已执行过拿子操作
+                this.otherHasCaptureTurn = true;
+                // 切换到玩家回合
+                this.isPlayerTurn = true;
+                this.checkCaptureable();
+                return;
+            }
             this.handleTakingPhase(pos, true);  // bypassTurnCheck = true
 
             // 如果还需要继续拿子（captureLimit > 0），继续执行
@@ -1146,22 +1193,134 @@ export class main extends Component {
                 }, 0.5);
             }
         } else if (this.gamePhase === GamePhase.MOVING) {
-            const moveAction = move as { from: { row: number, col: number }, to: { row: number, col: number } };
+            // 特殊处理：如果是拿子阶段
+            if (this.moveCaptureCounted > 0) {
+                const capturePos = move as { row: number, col: number };
+                if (!capturePos || capturePos.row === -1 || capturePos.col === -1) {
+                    console.log('AI cannot capture any pieces in moving phase, ending AI turn');
+                    // 拿子完成，轮到对方
+                    this.isPlayerTurn = !this.isPlayerTurn;
+                    this.checkGameEnd();
 
-            // 1. Select piece
-            this.handleMovingPhase(moveAction.from, true);  // bypassTurnCheck = true
-
-            // 2. Move to target (after small delay)
-            this.scheduleOnce(() => {
-                this.handleMovingPhase(moveAction.to, true);  // bypassTurnCheck = true
-
-                // 如果移动后触发了拿子
+                    // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
+                    if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
+                        this.scheduleOnce(() => {
+                            this.executeAITurn();
+                        }, 0.5);
+                    }
+                    return;
+                }
+                this.handleMoveCapture(capturePos);
+                // 检查是否还需要继续拿子
                 if (this.moveCaptureCounted > 0) {
+                    // 检查是否还有可拿的棋子
+                    const myPiece = ChessPiece.OTHER; // AI是OTHER
+                    const captureable = this.findCaptureable(myPiece);
+
+                    if (captureable.squares.length === 0) {
+                        console.log('AI has capture count but no capturable pieces, ending AI turn');
+                        // 强制结束拿子阶段，轮到对方
+                        this.moveCaptureCounted = 0;
+                        this.isPlayerTurn = !this.isPlayerTurn;
+                        this.checkGameEnd();
+
+                        // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
+                        if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
+                            this.scheduleOnce(() => {
+                                this.executeAITurn();
+                            }, 0.5);
+                        }
+                        return;
+                    }
+
                     this.scheduleOnce(() => {
                         this.executeAITurn();
                     }, 0.5);
+                } else {
+                    // 拿子完成，轮到对方
+                    this.isPlayerTurn = !this.isPlayerTurn;
+                    this.checkGameEnd();
+
+                    // 如果轮到AI（在拿子阶段对方也是AI的情况），触发AI
+                    if (!this.isPlayerTurn && this.aiEnabled && this.gamePhase === GamePhase.MOVING) {
+                        this.scheduleOnce(() => {
+                            this.executeAITurn();
+                        }, 0.5);
+                    }
                 }
-            }, 0.5);
+                return;
+            }
+
+            // 正常移动阶段
+            const moveAction = move as { from: { row: number, col: number }, to: { row: number, col: number } };
+
+            // 检查移动对象的有效性
+            if (!moveAction || !moveAction.from || !moveAction.to) {
+                console.log('Invalid move action from AI:', moveAction);
+                // 移动失败，给AI一次重试机会
+                this.scheduleOnce(() => {
+                    this.executeAITurn();
+                }, 0.5);
+                return;
+            }
+
+            // 1. 先选择棋子
+            const myPiece = this.isPlayerTurn ? ChessPiece.ME : ChessPiece.OTHER;
+            const targetPiece = this.board[moveAction.from.row][moveAction.from.col];
+
+            console.log(`AI trying to select piece at ${moveAction.from.row},${moveAction.from.col}`);
+            console.log(`myPiece: ${myPiece}, targetPiece: ${targetPiece}, isPlayerTurn: ${this.isPlayerTurn}`);
+
+            if (targetPiece === myPiece) {
+                this.selectedPawnPos = moveAction.from;
+                console.log(`AI selected piece at ${moveAction.from.row},${moveAction.from.col}`);
+
+                // 2. 移动棋子（延迟执行）
+                this.scheduleOnce(() => {
+                    if (this.selectedPawnPos &&
+                        this.selectedPawnPos.row === moveAction.from.row &&
+                        this.selectedPawnPos.col === moveAction.from.col) {
+
+                        // 检查目标位置是否为相邻空位
+                        if (this.isAdjacentEmpty(this.selectedPawnPos, moveAction.to)) {
+                            this.movePawn(this.selectedPawnPos, moveAction.to);
+
+                            // 检查移动后是否形成方块或直线
+                            this.moveCaptureCounted = this.checkMoveFormation(moveAction.to);
+                            console.log(`AI moved piece, can capture: ${this.moveCaptureCounted}`);
+
+                            // 清除选中状态
+                            this.selectedPawnPos = null;
+
+                            // 如果有可拿的棋子，继续拿子
+                            if (this.moveCaptureCounted > 0) {
+                                this.scheduleOnce(() => {
+                                    this.executeAITurn();
+                                }, 0.5);
+                            } else {
+                                // 否则轮到对方
+                                console.log('AI move completed, switching turn. isPlayerTurn was:', this.isPlayerTurn);
+                                this.isPlayerTurn = !this.isPlayerTurn;
+                                console.log('AI move completed, isPlayerTurn now:', this.isPlayerTurn);
+                                this.checkGameEnd();
+                            }
+                        } else {
+                            console.log('AI move failed: not adjacent or not empty');
+                            this.selectedPawnPos = null;
+                            // 如果移动失败，给AI一次重试机会
+                            this.scheduleOnce(() => {
+                                this.executeAITurn();
+                            }, 0.5);
+                        }
+                    }
+                }, 0.5);
+            } else {
+                console.log('AI failed to select own piece');
+                // 如果选择失败，给AI一次重试机会
+                this.scheduleOnce(() => {
+                    this.executeAITurn();
+                }, 0.5);
+            }
         }
     }
 

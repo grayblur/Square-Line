@@ -104,7 +104,10 @@ export class GameAI {
         // findCaptureable(myPiece) -> returns pieces of OPPONENT that can be captured.
         // So if we pass OTHER (AI), it returns ME (Player) pieces that can be captured.
 
-        if (captureable.squares.length === 0) return { row: -1, col: -1 };
+        if (captureable.squares.length === 0) {
+        console.log('AI cannot capture any pieces, skipping turn');
+        return null;
+    }
 
         if (this.difficulty === AIDifficulty.EASY) {
             return captureable.squares[Math.floor(Math.random() * captureable.squares.length)];
